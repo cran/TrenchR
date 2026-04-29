@@ -2,14 +2,17 @@
 #'
 #' @description The function estimates temperature across hours using a diurnal temperature variation function incorporating sine and exponential components \insertCite{Parton1981}{TrenchR}. 
 #'
-#' @details Default \code{alpha}, \code{beta}, and \code{gamma} values are the average of 5 North Carolina sites \insertCite{Wann1985}{TrenchR}. 
-#'  \cr \cr
-#'  Other \code{alpha}, \code{beta}, and \code{gamma} parameterizations include values for Denver, Colorado from \insertCite{Parton1981;textual}{TrenchR}: \itemize{
-#'   \item{150 cm air temperature}{: \code{alpha} = 1.86, \code{beta} = 2.20, \code{gamma} = -0.17}
-#'   \item{10 cm air temperature}{: \code{alpha} = 1.52, \code{beta} = 2.00, \code{gamma} = -0.18}
-#'   \item{soil surface temperature}{: \code{alpha} = 0.50, \code{beta} = 1.81, \code{gamma} = 0.49}
-#'   \item{10cm soil temperature}{: \code{alpha} = 0.45, \code{beta} = 2.28, \code{gamma} = 1.83}
-#'  }
+#' @details Default \code{alpha}, \code{beta}, and \code{gamma} values are the
+#'   average of 5 North Carolina sites \insertCite{Wann1985}{TrenchR}.
+#'   \cr \cr
+#'   Other \code{alpha}, \code{beta}, and \code{gamma} parameterizations include
+#'   values for Denver, Colorado from \insertCite{Parton1981;textual}{TrenchR}:
+#'   \describe{
+#'     \item{150 cm air temperature}{\code{alpha} = 1.86, \code{beta} = 2.20, \code{gamma} = -0.17}
+#'     \item{10 cm air temperature}{\code{alpha} = 1.52, \code{beta} = 2.00, \code{gamma} = -0.18}
+#'     \item{Soil surface temperature}{\code{alpha} = 0.50, \code{beta} = 1.81, \code{gamma} = 0.49}
+#'     \item{10 cm soil temperature}{\code{alpha} = 0.45, \code{beta} = 2.28, \code{gamma} = 1.83}
+#'   }
 #'
 #' @param T_max,T_min \code{numeric} maximum and minimum daily temperatures (C).
 #'  
@@ -35,12 +38,9 @@
 #' @examples
 #'   diurnal_temp_variation_sineexp(T_max = 30, 
 #'                                  T_min = 10, 
-#'                                  t     = 11, 
+#'                                  t     = 11:15, 
 #'                                  t_r   = 6, 
-#'                                  t_s   = 18, 
-#'                                  alpha = 2.59, 
-#'                                  beta  = 1.55, 
-#'                                  gamma = 2.2)
+#'                                  t_s   = 18)
 #' 
 diurnal_temp_variation_sineexp <- function (T_max, 
                                             T_min, 
@@ -51,19 +51,19 @@ diurnal_temp_variation_sineexp <- function (T_max,
                                             beta  = 1.55, 
                                             gamma = 2.2) {
 
-  stopifnot(T_max >= T_min, 
-            t_s   >= 0, 
-            t_s   <= 24,
-            t_r   >= 0, 
-            t_r   <= 24,
-            t     >= 0, 
-            t     <= 24, 
-            alpha >= 0, 
-            alpha <= 24,
-            gamma >= 0, 
-            gamma <= 24,
-            beta  >= 0, 
-            beta  <= 24)
+  # Input validation (vectorized-safe)
+  if (!all(T_max >= T_min, na.rm = TRUE))
+    stop("'T_max' must be >= 'T_min'.")
+  if (!all(t_r >= 0 & t_r <= 24, na.rm = TRUE))
+    stop("'t_r' must be between 0 and 24.")
+  if (!all(t_s >= 0 & t_s <= 24, na.rm = TRUE))
+    stop("'t_s' must be between 0 and 24.")
+  if (!all(t >= 0 & t <= 24, na.rm = TRUE))
+    stop("'t' must be between 0 and 24.")
+  if (!all(alpha >= 0 & alpha <= 24, na.rm = TRUE))
+    stop("'alpha' must be between 0 and 24.")
+  if (!all(beta >= 0 & beta <= 24, na.rm = TRUE))
+    stop("'beta' must be between 0 and 24.")
    
   # daylength
 
@@ -76,30 +76,22 @@ diurnal_temp_variation_sineexp <- function (T_max,
   
   # if night or day
 
-    if(!(t > (t_r + beta) & t < t_s)) { 
-
-      T_sn <- T_min + (T_max - T_min) * sin((pi * (t_s - t_r - beta)) / (l + 2 * (alpha - beta)))
-    
-      if (t <= (t_r + beta)) {
-      
-        t_as <- t + 24 - t_s
-      
-      }
-      
-      if (t >= t_s) {
-      
-        t_as <- t - t_s  #time after sunset
-      
-      }
-    
-      Temp <- T_min + (T_sn - T_min) * exp(-(gamma * t_as) / (24 - l + beta))
-    
-    } else {
-   
-      Temp <- T_min + (T_max - T_min) * sin((pi * (t - t_r - beta)) / (l + 2 * (alpha - beta)))
-    
-    }
+  # day
+  temp_day <- T_min + (T_max - T_min) * sin((pi * (t - t_r - beta)) / (l + 2 * (alpha - beta)))
   
+  # sunset
+  T_sn <- T_min + (T_max - T_min) * sin((pi * (t_s - t_r - beta)) / (l + 2 * (alpha - beta)))
+   
+  # after sunset
+  t_as <- ifelse(t <= (t_r + beta), t + 24 - t_s, t - t_s)
+  
+  # night
+  temp_night <- T_min + (T_sn - T_min) * exp(-(gamma * t_as) / (24 - l + beta))
+   
+  is_daytime <- (t > (t_r + beta) & t < t_s)
+   
+  Temp <- ifelse(is_daytime, temp_day, temp_night)
+   
   Temp
   
 }
@@ -125,7 +117,7 @@ diurnal_temp_variation_sineexp <- function (T_max,
 #' @examples
 #'   diurnal_temp_variation_sine(T_max = 30, 
 #'                               T_min = 10, 
-#'                               t     = 11)
+#'                               t     = 11:15)
 #' 
 diurnal_temp_variation_sine <- function (T_max, 
                                          T_min, 
@@ -165,7 +157,7 @@ diurnal_temp_variation_sine <- function (T_max,
 #'   \insertAllCited{}
 #' 
 #' @examples
-#'   diurnal_temp_variation_sinesqrt(t      = 8, 
+#'   diurnal_temp_variation_sinesqrt(t      = 11:15, 
 #'                                   t_r    = 6, 
 #'                                   t_s    = 18, 
 #'                                   T_max  = 30, 
